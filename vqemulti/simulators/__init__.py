@@ -1,6 +1,7 @@
 from vqemulti.utils import convert_hamiltonian, group_hamiltonian, string_to_matrix, get_sparse_operator
 from vqemulti.utils import get_operators_order, break_qubit_operator, operator_to_matrix_list, log_message
 from openfermion import givens_decomposition_square, count_qubits, jordan_wigner
+from vqemulti.utils.givens_rectangular import givens_decomposition_rectangular
 from collections import defaultdict
 import numpy as np
 import warnings
@@ -265,8 +266,8 @@ class SimulatorBase(ABC):
             U_beta = rotation_matrix[np.ix_(beta_idx, beta_idx)]
 
             # get independent decomposition
-            givens_layers_alpha, diag_alpha = givens_decomposition_square(U_alpha)
-            givens_layers_beta, diag_beta = givens_decomposition_square(U_beta)
+            givens_layers_alpha, diag_alpha = givens_decomposition_rectangular(U_alpha)
+            givens_layers_beta, diag_beta = givens_decomposition_rectangular(U_beta)
 
             givens_layers = []
             for layer_a in givens_layers_alpha:
@@ -287,7 +288,7 @@ class SimulatorBase(ABC):
                 diagonal.append(db)
 
         else:
-            givens_layers, diagonal = givens_decomposition_square(rotation_matrix)
+            givens_layers, diagonal = givens_decomposition_rectangular(rotation_matrix)
 
         return self._get_givens_rotation_gates(givens_layers, diagonal, n_qubits, add_parity=add_parity)
 

@@ -24,6 +24,19 @@ def load_ints(fname):
 # ----------------------------------------------------------------------------
 #OpenFermion fermionic + qubit Hamiltonian
 # ----------------------------------------------------------------------------
+def separate_identity_term(qubit_operator):
+    from openfermion import QubitOperator
+    result = QubitOperator()
+
+    constant = 0
+    for term, coefficient in qubit_operator.terms.items():
+        if term:
+            result += QubitOperator(term, coefficient)
+        else:
+            constant += coefficient
+
+    return result, constant
+
 def build_openfermion_hamiltonian(h0, h1, h2_chem):
     #OpenFermion stores the coefficient of $a^\dagger_p a^\dagger_q a_r a_s$ (with the ½ in front),
     # which is the physicists’ integral ⟨pq|sr⟩ = (ps|qr).
@@ -69,9 +82,15 @@ n_electrons = 2
 print("Constant term (h0):", h0)
 
 print("Number of qubits:", n_qubits)
-#fermion_op, qubit_op = build_openfermion_hamiltonian(h0, h1, h2)
-fermion_op, qubit_op = build_openfermion_hamiltonian(0.0, h1, h2)
+fermion_op, qubit_op = build_openfermion_hamiltonian(h0, h1, h2)
 print("Number of terms in QubitOperator:", len(qubit_op.terms))
+print("Hamiltonian:")
+qubit_op, constant = separate_identity_term(qubit_op)
+for term, coeff in qubit_op.terms.items():
+    print(f"{term}: {coeff}")
+
+print(f"Constant term: {constant}")
+
 #H_qiskit = openfermion_to_qiskit(qubit_op, n_qubits)
 #print("Number of terms in Qiskit SparsePauliOp:", len(H_qiskit.paulis))
 #print(H_qiskit)
@@ -83,11 +102,21 @@ from vqemulti.simulators.qiskit_simulator import QiskitSimulator as Simulator
 from qiskit_aer import AerSimulator
 import matplotlib.pyplot as plt
 
+# Compress?
+#Hamiltonian.compress(4e-2)
+
+# Reference
+hf_reference_fock = get_hf_reference_in_fock_space(n_electrons, n_qubits)
+
+print(hf_reference_fock)
+ref = ExponentialAnsatz([], [], hf_reference_fock)
+print("ExponentialAnsatz:", ref)
+
 # Define the time values
 dt = 0.106  # time evolution steps
 n_time_steps = 30
-shots = 10000
-times = [dt * i for i in range(n_time_steps)]
+overlap_exact = []
+overlap_sim = []
 
 # simulator
 # config = Configuration()
@@ -95,12 +124,16 @@ times = [dt * i for i in range(n_time_steps)]
 # backend = FakeTorino()
 # service = QiskitRuntimeService()
 # backend = service.backend('ibm_basquecountry')
-backend = AerSimulator()
+backend = AerSimulator(
+        method="statevector",
+        precision="double",
+        fusion_enable=True
+    )
 
 simulator = Simulator(trotter=True,
                       trotter_steps=6,
                       test_only=False,
-                      shots=shots,
+                      shots=10000,
                       backend=backend,
                       # use_ibm_runtime=True
                       )
@@ -113,15 +146,7 @@ def get_overlap(i, Hamiltonian, hf_reference_fock, ref, simulator=None):
     return ref.get_overlap(psi, simulator)
 
 
-# Compress?
-#Hamiltonian.compress(4e-2)
 
-# Reference
-hf_reference_fock = get_hf_reference_in_fock_space(n_electrons, n_qubits)
-ref = ExponentialAnsatz([], [], hf_reference_fock)
-
-overlap_exact = []
-overlap_sim = []
 for i in range(n_time_steps):
     overlap_exact.append(get_overlap(i, qubit_op, hf_reference_fock, ref))
     overlap_sim.append(get_overlap(i, qubit_op, hf_reference_fock, ref, simulator))

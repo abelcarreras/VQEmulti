@@ -31,10 +31,10 @@ delay = 25
 dt = 0.5
 
 # Plot all signals
-fig = plt.figure(figsize=(10, 6), dpi=200)
+fig = plt.figure(figsize=(10, 6), dpi=300)
 plt.subplots_adjust(left=0.1, bottom=0.1, right=0.9, top=0.9)
 for time, signal, title in zip(times, signals, titles):
-    plt.plot(time, signal, 'x-',label=title, linewidth=1.5)
+    plt.plot(time, signal, 'x-',label=title, linewidth=2.5)
 plt.xlabel("Time")
 plt.ylabel("Re(C(t))")
 plt.title("H2 Real-time evolution signals")
@@ -107,27 +107,36 @@ for idx, sig in zip(titles, signals):
     fig, (ax_signal, ax_eigs) = plt.subplots(1, 2, figsize=(14, 5))
 
     if hasattr(postproc, "reconstructed_data"):
-        ax_signal.plot(time, sig, "x-", linewidth=1, label="Input Data")
-        ax_signal.plot(
-            time, postproc.reconstructed_data[0].real, "x-", linewidth=1,
-            label="ODMD reconstruction",
-        )
-        ax_signal.legend()
-    ax_signal.set_title(f"ODMD Result - Signal {idx}")
-    ax_signal.set_xlabel("Time")
-    ax_signal.set_ylabel("Signal")
-    ax_signal.grid(True)
+        ax_signal.plot(time, sig, color="0.35", linewidth=2.5,
+                       label="Input data", zorder=2)
+        ax_signal.plot(time, postproc.reconstructed_data[0].real,
+                       color="#0072B2", linewidth=2.5, linestyle="--",
+                       label="ODMD reconstruction", zorder=3)
+        ax_signal.legend(loc="best", frameon=True, framealpha=0.9)
+    ax_signal.set_title(f"ODMD Result — {idx}", fontsize=15,
+                        fontweight="bold", pad=10)
+    ax_signal.set_xlabel("Time", fontsize=15)
+    ax_signal.set_ylabel("Re(C(t))", fontsize=15)
+    ax_signal.grid(True, linestyle=":", linewidth=0.8, alpha=0.55)
+    ax_signal.set_axisbelow(True)
 
-    ax_eigs.scatter(selected_eigs.real, selected_eigs.imag)
+    ax_eigs.scatter(selected_eigs.real, selected_eigs.imag,
+                    s=42, color="#D55E00", edgecolor="white",
+                    linewidth=0.6, zorder=3)
     ax_eigs.add_patch(
-        plt.Circle((0, 0), 1, fill=False, color="black", linestyle="--")
+        plt.Circle((0, 0), 1, fill=False, color="0.25",
+                   linewidth=1, linestyle="--", zorder=1)
     )
-    ax_eigs.axhline(0, color="black", linewidth=0.7)
-    ax_eigs.axvline(0, color="black", linewidth=0.7)
+    ax_eigs.axhline(0, color="0.25", linewidth=0.8)
+    ax_eigs.axvline(0, color="0.25", linewidth=0.8)
     ax_eigs.set_aspect("equal", adjustable="datalim")
-    ax_eigs.set_title("ODMD Eigenvalues")
-    ax_eigs.set_xlabel("Real")
-    ax_eigs.set_ylabel("Imaginary")
-    ax_eigs.grid(True)
-    fig.tight_layout()
+    ax_eigs.set_title("ODMD Eigenvalues", fontsize=15,
+                      fontweight="bold", pad=10)
+    ax_eigs.set_xlabel("Real part", fontsize=15)
+    ax_eigs.set_ylabel("Imaginary part", fontsize=15)
+    ax_eigs.grid(True, linestyle=":", linewidth=0.8, alpha=0.55)
+    ax_eigs.set_axisbelow(True)
+
+    fig.tight_layout(pad=1.2)
+    fig.subplots_adjust(top=0.86)
     plt.show()

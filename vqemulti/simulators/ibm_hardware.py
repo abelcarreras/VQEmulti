@@ -221,14 +221,49 @@ class RHEstimator:
         return Result()
 
 
+class QRMIbackend:
+    def __init__(self, n_backend=0):
+
+        from qrmi.primitives import QRMIService
+        from qrmi.primitives.ibm import get_backend
+        from dotenv import load_dotenv
+
+        load_dotenv()
+        service = QRMIService()
+
+        resources = service.resources()
+        print('resources:', resources)
+        if len(resources) == 0:
+            raise ValueError('No quantum resource is available')
+
+        for res in resources:
+            print(f'Available resources id={res.resource_id()}')
+
+        if n_backend > len(resources):
+            raise ValueError('Resource number not available (max: {})'.format(n_backend-1))
+
+
+        self._qrmi = resources[n_backend]
+        self._backend = get_backend(self._qrmi)
+
+    @property
+    def qrmi(self):
+        return self._qrmi
+
+    @property
+    def real_backend(self):
+        return self._backend
+
+    def __getattr__(self, name):
+        return getattr(self._backend, name)
+
+
 class QRMISampler:
 
-    def __init__(self, qrmi, layout=None):
+    def __init__(self, qrmi_backend, layout=None):
 
-        from qrmi.primitives.ibm import get_backend
-
-        self._qrmi = qrmi
-        self._backend = get_backend(qrmi)
+        self._qrmi = qrmi_backend.qrmi
+        self._backend = qrmi_backend.real_backend
 
         self.pm = generate_preset_pass_manager(backend=self._backend,
                                                optimization_level=3,

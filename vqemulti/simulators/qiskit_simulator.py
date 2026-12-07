@@ -440,12 +440,12 @@ class QiskitSimulator(SimulatorBase):
                  use_estimator=False,
                  session=None,
                  use_ibm_runtime=False,
+                 use_qrmi=False,
                  use_qctrl=False,
                  noise_model=None,
                  layout_model=None,
                  trotter_type='opt',
                  store_full_circuits=False,
-                 qrmi=None,
                  ):
 
         """
@@ -459,6 +459,7 @@ class QiskitSimulator(SimulatorBase):
         :param use_estimator: use qiskit estimator instead of VQEmulti implementation
         :param session: IBM runtime session to run jobs on IBM computers (estimator)
         :param use_ibm_runtime: use ibm_runtime version of Estimator and Sampler:
+        :param use_qrmi: use qrmi (Sampler only):
         :param use_qctrl: use Q-CTRL qiskit function
         :param trotter_type: defines the trotter_step method used to implement the staircase algorithm (std/inv/opt)
         :param store_full_circuits: Store circuit objects in a list (can be very RAM intensive)
@@ -473,7 +474,7 @@ class QiskitSimulator(SimulatorBase):
         self._layout_model = layout_model
         self._trotter_type = trotter_type
         self._store_full_circuits = store_full_circuits
-        self._qrmi = qrmi
+        self._use_qrmi = use_qrmi
 
         if self._layout_model is None:
             self._layout_model = LayoutModelDefault()
@@ -600,10 +601,10 @@ class QiskitSimulator(SimulatorBase):
                 log_message('layout: {}'.format(layout), log_level=2)
                 sampler = RHESampler(self._backend, self._session, layout)
             result = sampler.run(circuit, shots=self._shots, memory=True).result()
-        elif self._qrmi is not None:
+        elif self._use_qrmi:
             layout = self._layout_model.get_layout(circuit, self._backend, n_qubits)
             log_message('layout: {}'.format(layout), log_level=2)
-            sampler = QRMISampler(self._qrmi, layout)
+            sampler = QRMISampler(self._backend, layout)
             result = sampler.run(circuit, shots=self._shots, memory=True)
         else:
             result = self._backend.run(circuit, shots=self._shots, memory=True).result()
@@ -715,10 +716,10 @@ class QiskitSimulator(SimulatorBase):
                 log_message('layout: {}'.format(layout), log_level=2)
                 sampler = RHESampler(self._backend, self._session, layout)
             result = sampler.run(circ_Hadamard, shots=self._shots, memory=True).result()
-        elif self._qrmi is not None:
+        elif self._use_qrmi:
             layout = self._layout_model.get_layout(circ_Hadamard, self._backend, n_qubits)
             log_message('layout: {}'.format(layout), log_level=2)
-            sampler = QRMISampler(self._backend, self._qrmi, layout)
+            sampler = QRMISampler(self._backend, layout)
             result = sampler.run(circ_Hadamard, shots=self._shots, memory=True)
         else:
             result = self._backend.run(circ_Hadamard, shots=self._shots, memory=True).result()
@@ -817,10 +818,10 @@ class QiskitSimulator(SimulatorBase):
                 sampler = RHESampler(self._backend, self._session, layout)
 
             result = sampler.run(circuit, shots=self._shots, memory=True).result()
-        elif self._qrmi is not None:
+        elif self._use_qrmi:
             layout = self._layout_model.get_layout(circuit, self._backend, n_qubits)
             log_message('layout: {}'.format(layout), log_level=2)
-            sampler = QRMISampler(self._backend, self._qrmi, layout)
+            sampler = QRMISampler(self._backend, layout)
             result = sampler.run(circuit, shots=self._shots, memory=True)
         else:
             result = self._backend.run(circuit, shots=self._shots, memory=True).result()

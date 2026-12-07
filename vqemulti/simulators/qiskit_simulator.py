@@ -1,9 +1,9 @@
 import warnings
 
 from vqemulti.simulators import SimulatorBase
-from vqemulti.utils import convert_hamiltonian, group_hamiltonian, log_message
+from vqemulti.utils import convert_hamiltonian, group_hamiltonian, log_message, log_section
 from vqemulti.simulators.tools import get_cnot_inversion_mat
-from vqemulti.simulators.ibm_hardware import RHESampler, RHEstimator
+from vqemulti.simulators.ibm_hardware import RHESampler, RHEstimator, QRMISampler
 from vqemulti.simulators.qiskit_functions import QCTRLSampler
 from vqemulti.simulators.layout import LayoutModelDefault
 from openfermion.utils import count_qubits
@@ -445,6 +445,7 @@ class QiskitSimulator(SimulatorBase):
                  layout_model=None,
                  trotter_type='opt',
                  store_full_circuits=False,
+                 qrmi=None,
                  ):
 
         """
@@ -472,6 +473,7 @@ class QiskitSimulator(SimulatorBase):
         self._layout_model = layout_model
         self._trotter_type = trotter_type
         self._store_full_circuits = store_full_circuits
+        self._qrmi = qrmi
 
         if self._layout_model is None:
             self._layout_model = LayoutModelDefault()
@@ -598,6 +600,11 @@ class QiskitSimulator(SimulatorBase):
                 log_message('layout: {}'.format(layout), log_level=2)
                 sampler = RHESampler(self._backend, self._session, layout)
             result = sampler.run(circuit, shots=self._shots, memory=True).result()
+        elif self._qrmi is not None:
+            layout = self._layout_model.get_layout(circuit, self._backend, n_qubits)
+            log_message('layout: {}'.format(layout), log_level=2)
+            sampler = QRMISampler(self._qrmi, layout)
+            result = sampler.run(circuit, shots=self._shots, memory=True)
         else:
             result = self._backend.run(circuit, shots=self._shots, memory=True).result()
             # memory = result.get_memory()
@@ -708,6 +715,11 @@ class QiskitSimulator(SimulatorBase):
                 log_message('layout: {}'.format(layout), log_level=2)
                 sampler = RHESampler(self._backend, self._session, layout)
             result = sampler.run(circ_Hadamard, shots=self._shots, memory=True).result()
+        elif self._qrmi is not None:
+            layout = self._layout_model.get_layout(circ_Hadamard, self._backend, n_qubits)
+            log_message('layout: {}'.format(layout), log_level=2)
+            sampler = QRMISampler(self._backend, self._qrmi, layout)
+            result = sampler.run(circ_Hadamard, shots=self._shots, memory=True)
         else:
             result = self._backend.run(circ_Hadamard, shots=self._shots, memory=True).result()
             # memory = result.get_memory()
@@ -805,11 +817,23 @@ class QiskitSimulator(SimulatorBase):
                 sampler = RHESampler(self._backend, self._session, layout)
 
             result = sampler.run(circuit, shots=self._shots, memory=True).result()
+        elif self._qrmi is not None:
+            layout = self._layout_model.get_layout(circuit, self._backend, n_qubits)
+            log_message('layout: {}'.format(layout), log_level=2)
+            sampler = QRMISampler(self._backend, self._qrmi, layout)
+            result = sampler.run(circuit, shots=self._shots, memory=True)
         else:
             result = self._backend.run(circuit, shots=self._shots, memory=True).result()
             # memory = result.get_memory()
 
         counts_total = result.get_counts()
+
+        if log_section(log_level=5):
+            sorted_configurations = sorted(counts_total.items(),
+                                           key=lambda item: item[1],
+                                           reverse=True)
+            for k, v in sorted_configurations:
+                print('{} {}'.format(k, v))
 
         # convert bistrings to little-endian
         # counts_total = {bitstring[::-1]: count for bitstring, count in counts_total.items()}

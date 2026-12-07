@@ -220,3 +220,53 @@ class RHEstimator:
 
         return Result()
 
+
+class QRMISampler:
+
+    def __init__(self, qrmi, layout=None):
+
+        from qrmi.primitives.ibm import get_backend
+
+        self._qrmi = qrmi
+        self._backend = get_backend(qrmi)
+
+        self.pm = generate_preset_pass_manager(backend=self._backend,
+                                               optimization_level=3,
+                                               initial_layout=layout,
+                                               # layout_method='dense'
+                                               )
+
+
+
+        log_message('layout: ', layout, log_level=1)
+
+    def run(self, circuit, shots=1000, memory=True):
+
+        isa_circuit = self._pm.run(circuit)
+
+        two_qubit_gates, two_qubit_depth = circuit_2q_gates_metrics(circuit)
+
+        log_message('circuit depth: ', circuit.depth(), log_level=1)
+        log_message('circuit gate count: ', dict(circuit.count_ops()), log_level=1)
+        log_message('circuit 2Q gate count: ', two_qubit_gates, log_level=1)
+        log_message('circuit 2Q depth: ', two_qubit_depth, log_level=1)
+
+        two_qubit_gates, two_qubit_depth = circuit_2q_gates_metrics(isa_circuit)
+
+        log_message('isa_circuit depth: ', isa_circuit.depth(), log_level=1)
+        log_message('isa_circuit gate count: ', dict(isa_circuit.count_ops()), log_level=1)
+        log_message('isa_circuit 2Q gate count: ', two_qubit_gates, log_level=1)
+        log_message('isa_circuit 2Q depth: ', two_qubit_depth, log_level=1)
+        log_message(str(isa_circuit.draw(fold=-1, reverse_bits=True, idle_wires=False)), log_level=2)
+        log_message('isa_circuit layout', get_isa_layout(isa_circuit), log_level=1)
+
+        from qrmi.primitives.ibm import ExecutorSampler
+
+        sampler = ExecutorSampler(self._qrmi, options={"default_shots": shots})
+        job = sampler.run([isa_circuit])
+
+        if log_section(log_level=1):
+            accumulated_errors(self._backend, isa_circuit, print_data=True)
+
+        return job.result()[0].data.meas
+

@@ -114,11 +114,11 @@ class RHEstimator:
 
     def __init__(self, backend, session, layout=None, limit_hw=50000):
 
-        self.pm = generate_preset_pass_manager(backend=backend,
-                                               optimization_level=3,
-                                               initial_layout=layout,
-                                               # layout_method='dense'
-                                               )
+        self._pm = generate_preset_pass_manager(backend=backend,
+                                                optimization_level=3,
+                                                initial_layout=layout,
+                                                # layout_method='dense'
+                                                )
         self._session = session
         self._backend = backend
         self._limit_hw = limit_hw
@@ -129,7 +129,7 @@ class RHEstimator:
 
         cache = JobCache()
 
-        isa_circuit = self.pm.run(circuit)
+        isa_circuit = self._pm.run(circuit)
 
         n_chunks = max([1, isa_circuit.depth() * len(measure_op) // self._limit_hw])
         n_chunks = min([n_chunks, len(measure_op)])
@@ -265,12 +265,11 @@ class QRMISampler:
         self._qrmi = qrmi_backend.qrmi
         self._backend = qrmi_backend.real_backend
 
-        self.pm = generate_preset_pass_manager(backend=self._backend,
-                                               optimization_level=3,
-                                               initial_layout=layout,
-                                               # layout_method='dense'
-                                               )
-
+        self._pm = generate_preset_pass_manager(backend=self._backend,
+                                                optimization_level=3,
+                                                initial_layout=layout,
+                                                # layout_method='dense'
+                                                )
 
 
         log_message('layout: ', layout, log_level=1)

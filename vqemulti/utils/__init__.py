@@ -1384,22 +1384,27 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
         for line in qchem_process.stdout:
             print(line, end='')  # Print output as generated
             output += line
-        qchem_process.wait()
+        return_code = qchem_process.wait()
     else:
         qchem_process = Popen(dice_call, stdout=PIPE, stdin=PIPE, stderr=PIPE, cwd=data_path)
         (output, err) = qchem_process.communicate()
-        qchem_process.wait()
-        output = output.decode(errors='ignore')
-        #err = err.decode()
-        # print(err)
+        return_code = qchem_process.wait()
+        output = output.decode(errors='replace')
+        err = err.decode()
+        print(err, file=sys.stderr)
 
+    if return_code != 0:
+        raise RuntimeError(
+            f'DICE failed with return code {return_code}.\n'
+            f'Last output:\n{output[-3000:]}'
+        )
 
     enum = output.find('Variational calculation result')
     try:
         sci_energy = float(output[enum: enum+500].split()[7])
     except (ValueError, IndexError):
-        print('Error parsing SCI energy')
-        print(output, file=sys.stderr)
+        print(output)
+        raise Exception('Error parsing SCI energy')
 
     log_message('SCI variational energy: ', sci_energy, log_level=1)
 

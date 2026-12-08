@@ -11,6 +11,8 @@ import os, pathlib, warnings
 import openfermion
 import numpy as np
 import scipy
+import sys
+
 from vqemulti.utils.reorder import *
 _fcidump_cache = {}
 
@@ -1393,7 +1395,11 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
 
 
     enum = output.find('Variational calculation result')
-    sci_energy = float(output[enum: enum+500].split()[7])
+    try:
+        sci_energy = float(output[enum: enum+500].split()[7])
+    except (ValueError, IndexError):
+        print('Error parsing SCI energy')
+        print(output, file=sys.stderr)
 
     log_message('SCI variational energy: ', sci_energy, log_level=1)
 

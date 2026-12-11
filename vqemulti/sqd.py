@@ -1,5 +1,6 @@
 from vqemulti.utils import log_message, log_section
-from collections import defaultdict
+# from collections import defaultdict
+from vqemulti.utils.disc_dict import DiskDefaultDict as defaultdict
 from vqemulti.utils import get_fock_space_vector, get_selected_ci_energy_dice, get_selected_ci_energy_qiskit
 from vqemulti.preferences import Configuration
 import numpy as np
@@ -166,13 +167,45 @@ def get_subspace_configurations(samples, max_configurations, add_hf_configuratio
 
 def generate_full_samples(orbital_sample_alpha, orbital_sample_beta):
 
-    full_samples = defaultdict(int)
-    for alpha, ca in orbital_sample_alpha.items():
-        for beta, cb in orbital_sample_beta.items():
-            conf = ''.join(b + a for a, b in zip(alpha, beta))
-            full_samples[conf] += ca * cb
+    class FullSamples:
+        def __init__(self, orbital_sample_alpha, orbital_sample_beta):
+            self.alpha = orbital_sample_alpha
+            self.beta = orbital_sample_beta
+            self.changes = {}     # new keys, and base keys with a changed value
+            self.deleted = set()  # base keys that were deleted
 
-    return full_samples
+        def __getitem__(self, conf):
+            return self.alpha[conf[1::2]] * self.beta[conf[0::2]]
+
+        def __len__(self):
+            return len(self.alpha) * len(self.beta)
+
+        def _lookup(self, conf):
+            if conf in self.changes:
+                return self.changes[conf]
+            if conf not in self.deleted and self._in_base(conf):
+                return self._base_value(conf)
+            raise KeyError(conf)
+
+        def __setitem__(self, conf, value):
+            self.changes[conf] = value
+            self.deleted.discard(conf)
+
+        def items(self):
+            for alpha, ca in self.alpha.items():
+                for beta, cb in self.beta.items():
+                    yield ''.join(b + a for a, b in zip(alpha, beta)), ca * cb
+
+        def values(self):
+            # All products at once as a NumPy array (same order as items())
+            ca = np.array(list(self.alpha.values()))
+            cb = np.array(list(self.beta.values()))
+            return np.outer(ca, cb).ravel()
+
+        def copy(self):
+            return FullSamples(self.alpha.copy(), self.beta.copy())
+
+    return FullSamples(orbital_sample_alpha, orbital_sample_beta)
 
 
 def scale_probability(prob_vector, n_occupied, strength=1.0):
@@ -624,7 +657,6 @@ def add_noise(counts_dict, probability=0.1, rng=None):
     :param rng: random seed number
     :return: noise dictionary
     """
-    from collections import defaultdict
 
     if rng is None:
         rng = np.random.default_rng()

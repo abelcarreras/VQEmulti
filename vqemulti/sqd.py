@@ -137,33 +137,36 @@ def simple_filtering(samples, n_electrons, multiplicity=1):
     return generate_full_samples(orbital_conf_good['alpha'], orbital_conf_good['beta'])
 
 def get_subspace_configurations(samples, max_configurations, add_hf_configuration=False):
+    import heapq
 
     # Only works for JW
     assert Configuration().mapping == 'jw'
 
-    # order by frequency
-    sorted_samples = sorted(samples.items(), key=lambda item: item[1], reverse=True)
+    # Select the most frequent configurations
+    if max_configurations is None:
+        selected_samples = samples.items()
+    else:
+        selected_samples = heapq.nlargest(max_configurations, samples.items(), key=lambda item: item[1])
 
-    configurations = []
-    for bitstring, c in sorted_samples:
-        fock_vector = get_fock_space_vector([1 if b == '1' else 0 for b in bitstring[::-1]])
-        configurations.append(fock_vector)
+    # Convert selected bitstrings to Fock-space vectors
+    configurations = [get_fock_space_vector([int(b) for b in bitstring[::-1]])
+                      for bitstring, _ in selected_samples]
 
-    # truncate the lowest frequency configurations
-    if max_configurations is not None and len(configurations) > max_configurations:
+    if max_configurations is not None and len(samples) > max_configurations:
         log_message('Max conf. exceeded. Sampling conf.: {}'.format(max_configurations), log_level=1)
-        configurations = configurations[:max_configurations]
 
-    if add_hf_configuration:
+    if add_hf_configuration and configurations:
         log_message('Adding HF configuration', log_level=1)
+
         n_qubits = len(configurations[0])
         n_electrons = sum(configurations[0])
+
         hf_conf = [1] * n_electrons + [0] * (n_qubits - n_electrons)
+
         if hf_conf not in configurations:
             configurations.append(hf_conf)
 
     return configurations
-
 
 def generate_full_samples(orbital_sample_alpha, orbital_sample_beta):
 

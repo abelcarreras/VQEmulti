@@ -14,7 +14,7 @@ class FullSamples(MutableMapping):
     def __init__(self, orbital_sample_alpha, orbital_sample_beta):
         self.alpha = orbital_sample_alpha
         self.beta = orbital_sample_beta
-        self.changes = {}  # new keys, and base keys with a changed value
+        self.changes = {}     # new keys, and base keys with a changed value
         self.deleted = set()  # base keys that were deleted
 
     # --- helpers ---
@@ -62,7 +62,7 @@ class FullSamples(MutableMapping):
 
     def __contains__(self, conf):
         return conf in self.changes or (
-                conf not in self.deleted and self._in_base(conf)
+            conf not in self.deleted and self._in_base(conf)
         )
 
     def __len__(self):
@@ -95,7 +95,6 @@ class FullSamples(MutableMapping):
             self[conf] = default
         return self._lookup(conf)
 
-    # --- fast iteration ---
     def items(self):
         # Base combinations, with changes applied
         n = len(next(iter(self.alpha)))
@@ -147,7 +146,38 @@ class FullSamples(MutableMapping):
 
         return np.concatenate([values[keep], np.array(new_values, dtype=values.dtype)])
 
-    # --- fast top-k ---
+    def probability_histogram(self):
+        """Distinct normalized probabilities and how many entries have each.
+
+        Equivalent to np.unique(values / values.sum(), return_counts=True),
+        without building the len(alpha) x len(beta) array of values.
+        """
+        ua, na = np.unique(np.array(list(self.alpha.values()), dtype=float), return_counts=True)
+        ub, nb = np.unique(np.array(list(self.beta.values()), dtype=float), return_counts=True)
+
+        # Every distinct (p_alpha, p_beta) product, with how often it occurs
+        values = [np.outer(ua, ub).ravel()]
+        weights = [np.outer(na, nb).ravel().astype(float)]
+
+        # Undo the base value of changed or deleted entries...
+        removed = [self._base_value(c) for c in self.changes if self._in_base(c)]
+        removed += [self._base_value(c) for c in self.deleted]
+        values.append(np.array(removed, dtype=float))
+        weights.append(-np.ones(len(removed)))
+
+        # ...and add the values they have now (plus new keys)
+        values.append(np.array(list(self.changes.values()), dtype=float))
+        weights.append(np.ones(len(self.changes)))
+
+        # Merge equal values
+        values, inverse = np.unique(np.concatenate(values), return_inverse=True)
+        weights = np.bincount(inverse, weights=np.concatenate(weights))
+
+        keep = weights > 0.5
+        values, weights = values[keep], np.rint(weights[keep])
+
+        return values / np.dot(values, weights), weights
+
     def top(self, k):
         """The k largest (conf, value) pairs, largest first.
 
@@ -213,49 +243,8 @@ class FullSamples(MutableMapping):
 
         return [(key_at(i), values[i].item()) for i in selected]
 
-    # --- copying ---
     def copy(self):
         new = FullSamples(self.alpha.copy(), self.beta.copy())
         new.changes = self.changes.copy()
         new.deleted = self.deleted.copy()
         return new
-
-
-
-class FullSamples_old:
-    def __init__(self, orbital_sample_alpha, orbital_sample_beta):
-        self.alpha = orbital_sample_alpha
-        self.beta = orbital_sample_beta
-        self.changes = {}     # new keys, and base keys with a changed value
-        self.deleted = set()  # base keys that were deleted
-
-    def __getitem__(self, conf):
-        return self.alpha[conf[1::2]] * self.beta[conf[0::2]]
-
-    def __len__(self):
-        return len(self.alpha) * len(self.beta)
-
-    def _lookup(self, conf):
-        if conf in self.changes:
-            return self.changes[conf]
-        if conf not in self.deleted and self._in_base(conf):
-            return self._base_value(conf)
-        raise KeyError(conf)
-
-    def __setitem__(self, conf, value):
-        self.changes[conf] = value
-        self.deleted.discard(conf)
-
-    def items(self):
-        for alpha, ca in self.alpha.items():
-            for beta, cb in self.beta.items():
-                yield ''.join(b + a for a, b in zip(alpha, beta)), ca * cb
-
-    def values(self):
-        # All products at once as a NumPy array (same order as items())
-        ca = np.array(list(self.alpha.values()))
-        cb = np.array(list(self.beta.values()))
-        return np.outer(ca, cb).ravel()
-
-    def copy(self):
-        return FullSamples(self.alpha.copy(), self.beta.copy())

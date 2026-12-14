@@ -1630,6 +1630,7 @@ def get_dmrg_energy(hamiltonian,
                     sample=None,  # 0.02
                     compute_density_matrix=False,
                     stream_output=False,
+                    n_roots = 1
                     ):
     """
     get energy from DMRG computed with BLOCK2.
@@ -1697,6 +1698,12 @@ def get_dmrg_energy(hamiltonian,
 
         f.write(f"startM {start_bond_dimension}\n")
         f.write(f"maxM {max_bond_dimension}\n")
+        #f.write(f"irrep 1\n")
+        #f.write(f"sym c1\n")
+
+        # multi.roots
+        if n_roots > 1:
+            f.write(f"nroots {n_roots}\n")
 
         # perturbation
         f.write(f"maxiter {max_solver_iterations}\n")
@@ -1741,6 +1748,10 @@ def get_dmrg_energy(hamiltonian,
         raise Exception('Block2 {}'.format(output.split('\n')[-2]))
 
     extra_data = {}
+    if n_roots > 1:
+        energies = np.load(str(data_path / 'nodex' / 'sweep_energies.npy'))
+        extra_data['energies'] = energies[-1]
+
     if compute_density_matrix:
         pdm1 = np.load(str(data_path / 'nodex' / '1pdm.npy'))
         extra_data['1rdm'] = pdm1[0] + pdm1[1]

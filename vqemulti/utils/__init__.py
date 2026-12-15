@@ -1193,6 +1193,7 @@ def create_input_file_dice(configuration_list,
                            calc_rdm=False,
                            calc_ci_vect=False,
                            nPTiter=0,
+                           n_roots=1,
                            filename='input.dat'):
     """
     create input for DICE software
@@ -1207,6 +1208,7 @@ def create_input_file_dice(configuration_list,
     :param calc_rdm: whether to calculate RDM
     :param calc_ci_vect: whether to calculate CI vector
     :param nPTiter: number of iterations for perturbation
+    :param n_roots: number of roots to compute
     :param filename: input filename
     :return:
     """
@@ -1226,7 +1228,7 @@ def create_input_file_dice(configuration_list,
         # diagonalization parameters
         f.write(f"davidsontol {davidson_tol}\n")
         f.write(f"dE {variational_tol}\n")
-        f.write(f"nroots 1\n")
+        f.write(f"nroots {n_roots}\n")
         f.write(f"noio\n")  # no intermediate files
 
         # active orbital range
@@ -1326,7 +1328,8 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
                                 compute_variance=False,
                                 compute_ci_state=False,
                                 include_PT=False,
-                                n_iter_PT=10000
+                                n_iter_PT=10000,
+                                n_roots=1,
                                 ):
     """
     get selected CI energy using Dice software.
@@ -1342,6 +1345,7 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
     :param compute_ci_state: compute CI state
     :param include_PT: include perturbation theory (PT) calculation
     :param n_iter_PT: number of iterations for PT
+    :param n_roots: number of roots to compute
     :return: SCI energy
     """
 
@@ -1367,6 +1371,7 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
                            calc_ci_vect=compute_ci_state,
                            schedule=hci_schedule,
                            nPTiter=n_iter_PT if include_PT else 0,
+                           n_roots=n_roots,
                            )
 
     # run Dice
@@ -1400,8 +1405,14 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
         )
 
     enum = output.find('Variational calculation result')
+    enum2 = output.find('Writing energy')
+
+    energies = []
     try:
-        sci_energy = float(output[enum: enum+500].split()[7])
+        sci_energy = float(output[enum: enum2].split()[7])
+        for i in range(n_roots):
+            energies.append(float(output[enum: enum2].split()[3*i+7]))
+
     except (ValueError, IndexError):
         print(output)
         raise Exception('Error parsing SCI energy')
@@ -1430,6 +1441,11 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
             sci_energy = pt_energy
 
     extra_data = {}
+
+    # add energies
+    if len(energies) > 1:
+        extra_data['energies'] = energies
+
     # careful! this may take a very long time
     if compute_variance:
 
@@ -1481,39 +1497,53 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
     if compute_density_matrix:
         import glob
         files = sorted(glob.glob(str(data_path / 'spatial1RDM.*.txt')))
-        with open(files[-1], 'r') as f:
-            lines = f.read().split('\n')
 
-        n_orb = int(lines[0])
+        matrices = []
+        for file in files[:n_roots]:
+            with open(file, 'r') as f:
+                lines = f.read().split('\n')
 
-        # 1-RDM
-        rdm_1 = np.zeros((n_orb, n_orb))
+            n_orb = int(lines[0])
 
-        for line in lines[1:-1]:
-            i, j, value = line.split()
-            rdm_1[int(i), int(j)] = float(value)
+            # 1-RDM
+            rdm_1 = np.zeros((n_orb, n_orb))
 
-        extra_data['1rdm'] = rdm_1
+            for line in lines[1:-1]:
+                i, j, value = line.split()
+                rdm_1[int(i), int(j)] = float(value)
+
+            matrices.append(rdm_1)
+
+        extra_data['1rdm'] = matrices[0]
+        if n_roots > 1:
+            extra_data['1rdm_multi'] = matrices
 
         files = sorted(glob.glob(str(data_path / 'spatialRDM.*.txt')))
-        with open(files[-1], 'r') as f:
-            lines = f.read().split('\n')
 
-        n_orb = int(lines[0])
+        matrices = []
+        for file in files[:n_roots]:
 
-        # 2-RDM
-        rdm_2 = np.zeros((n_orb, n_orb, n_orb, n_orb))
-        for line in lines[1:-1]:
-            i, j, k, l, value = line.split()
-            rdm_2[int(i), int(j), int(k), int(l)] = float(value)
+            with open(file, 'r') as f:
+                lines = f.read().split('\n')
 
-        inv = np.argsort((0, 2, 1, 3))
+            n_orb = int(lines[0])
 
-        rdm_2 = rdm_2.transpose(inv)
+            # 2-RDM
+            rdm_2 = np.zeros((n_orb, n_orb, n_orb, n_orb))
+            for line in lines[1:-1]:
+                i, j, k, l, value = line.split()
+                rdm_2[int(i), int(j), int(k), int(l)] = float(value)
 
-        extra_data['2rdm'] = rdm_2
+            inv = np.argsort((0, 2, 1, 3))
 
-    if compute_density_matrix or compute_variance or compute_ci_state:
+            rdm_2 = rdm_2.transpose(inv)
+            matrices.append(rdm_2)
+
+        extra_data['2rdm'] = matrices[0]
+        if n_roots > 1:
+            extra_data['2rdm_multi'] = matrices
+
+    if extra_data:
         return sci_energy, extra_data
 
     return sci_energy
@@ -1630,7 +1660,7 @@ def get_dmrg_energy(hamiltonian,
                     sample=None,  # 0.02
                     compute_density_matrix=False,
                     stream_output=False,
-                    n_roots = 1
+                    n_roots=1
                     ):
     """
     get energy from DMRG computed with BLOCK2.

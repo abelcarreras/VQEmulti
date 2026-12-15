@@ -1321,6 +1321,53 @@ def get_variance_from_ci(ci_vector, hamiltonian: openfermion.InteractionOperator
     return variance
 
 
+def read_dice_rdms(data_path, n_roots, nelec=None, two_rdm=True):
+    """
+    Read Dice spin-summed spatial RDMs for roots 0..n_roots-1.
+
+    Returns (rdm1_list, rdm2_list). The 2-RDMs are converted from Dice order,
+    D[p,q,r,s] = <a+_p a+_q a_s a_r>, to B[p,q,r,s] = <a+_p a+_q a_r a_s>.
+    If nelec is given, traces are checked: tr(dm1) = N, sum B[i,j,j,i] = N(N-1).
+    """
+
+    def _read_dice_rdm(filename, rank):
+        """Read a Dice spatial RDM text file (first line n_orb, then 0-based
+        'i j [k l] value' lines) into a dense array."""
+        with open(filename) as f:
+            n_orb = int(f.readline().split()[0])
+            data = np.loadtxt(f, ndmin=2)
+        rdm = np.zeros((n_orb,) * rank)
+        if data.size:
+            idx = tuple(data[:, a].astype(int) for a in range(rank))
+            rdm[idx] = data[:, rank]
+        return rdm
+
+    data_path = pathlib.Path(data_path)
+    rdm1s, rdm2s = [], []
+    for r in range(n_roots):
+        f1 = data_path / f"spatial1RDM.{r}.{r}.txt"
+        if not f1.is_file():
+            raise FileNotFoundError(f1)
+        rdm1s.append(_read_dice_rdm(f1, 2))
+
+        if two_rdm:
+            f2 = data_path / f"spatialRDM.{r}.{r}.txt"
+            if not f2.is_file():
+                raise FileNotFoundError(f2)
+            rdm2s.append(_read_dice_rdm(f2, 4).transpose(0, 1, 3, 2))
+
+        if nelec is not None:
+            tr1 = np.trace(rdm1s[-1])
+            if abs(tr1 - nelec) > 1e-4 * nelec:
+                raise ValueError(f"root {r}: tr(1-RDM) = {tr1:.6f}, expected {nelec}")
+            if two_rdm:
+                tr2 = np.einsum("ijji->", rdm2s[-1])
+                if abs(tr2 - nelec * (nelec - 1)) > 1e-4 * nelec ** 2:
+                    raise ValueError(f"root {r}: 2-RDM trace {tr2:.6f}, "
+                                     f"expected N(N-1) = {nelec * (nelec - 1)}")
+    return rdm1s, rdm2s
+
+
 def get_selected_ci_energy_dice(configuration_list, hamiltonian,
                                 stream_output=False,
                                 hci_schedule=None,
@@ -1495,53 +1542,14 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
 
     # read density matrix
     if compute_density_matrix:
-        import glob
-        files = sorted(glob.glob(str(data_path / 'spatial1RDM.*.txt')))
 
-        matrices = []
-        for file in files[:n_roots]:
-            with open(file, 'r') as f:
-                lines = f.read().split('\n')
+        rdm1s, rdm2s = read_dice_rdms(data_path, n_roots, nelec=n_electrons, two_rdm=True)
 
-            n_orb = int(lines[0])
-
-            # 1-RDM
-            rdm_1 = np.zeros((n_orb, n_orb))
-
-            for line in lines[1:-1]:
-                i, j, value = line.split()
-                rdm_1[int(i), int(j)] = float(value)
-
-            matrices.append(rdm_1)
-
-        extra_data['1rdm'] = matrices[0]
+        extra_data['1rdm'] = rdm1s[0]
+        extra_data['2rdm'] = rdm2s[0]
         if n_roots > 1:
-            extra_data['1rdm_multi'] = matrices
-
-        files = sorted(glob.glob(str(data_path / 'spatialRDM.*.txt')))
-
-        matrices = []
-        for file in files[:n_roots]:
-
-            with open(file, 'r') as f:
-                lines = f.read().split('\n')
-
-            n_orb = int(lines[0])
-
-            # 2-RDM
-            rdm_2 = np.zeros((n_orb, n_orb, n_orb, n_orb))
-            for line in lines[1:-1]:
-                i, j, k, l, value = line.split()
-                rdm_2[int(i), int(j), int(k), int(l)] = float(value)
-
-            inv = np.argsort((0, 2, 1, 3))
-
-            rdm_2 = rdm_2.transpose(inv)
-            matrices.append(rdm_2)
-
-        extra_data['2rdm'] = matrices[0]
-        if n_roots > 1:
-            extra_data['2rdm_multi'] = matrices
+            extra_data['1rdm_multi'] = rdm1s
+            extra_data['2rdm_multi'] = rdm2s
 
     if extra_data:
         return sci_energy, extra_data
@@ -1738,9 +1746,11 @@ def get_dmrg_energy(hamiltonian,
         # perturbation
         f.write(f"maxiter {max_solver_iterations}\n")
 
-        # 1PDM
         if compute_density_matrix:
+            # 1PDM
             f.write(f"onepdm\n")
+            # 2PDM
+            f.write(f"twopdm\n")
 
         # f.write(f"irrep_reorder\n")  # reorder sites acording to irrep
 
@@ -1783,10 +1793,50 @@ def get_dmrg_energy(hamiltonian,
         extra_data['energies'] = energies[-1]
 
     if compute_density_matrix:
-        pdm1 = np.load(str(data_path / 'nodex' / '1pdm.npy'))
-        extra_data['1rdm'] = pdm1[0] + pdm1[1]
-        extra_data['1rdm_a'] = pdm1[0]
-        extra_data['1rdm_b'] = pdm1[1]
+        if n_roots > 1:
+            matrices = []
+            for i in range(n_roots):
+                pdm1 = np.load(str(data_path / 'nodex' / f'1pdm-{i}-{i}.npy'))
+                matrices.append(pdm1)
+
+            extra_data['1rdm'] = matrices[0][0] + matrices[0][1]
+            extra_data['1rdm_a'] = matrices[0][0]
+            extra_data['1rdm_b'] = matrices[0][1]
+
+            extra_data['1rdm_multi'] = [m[0] + m[1] for m in matrices]
+            extra_data['1rdm_a_multi'] = [m[0] for m in matrices]
+            extra_data['1rdm_b_multi'] = [m[1] for m in matrices]
+
+            matrices = []
+            for i in range(n_roots):
+                aa, ab, bb = np.load(str(data_path / 'nodex' / f'2pdm-{i}-{i}.npy'))
+                matrices.append([aa, ab, bb])
+
+
+            extra_data['2rdm_multi'] = [m[0] + m[2] + m[1] + m[1].transpose(1, 0, 3, 2)
+                                        for m in matrices]
+
+            extra_data['2rdm_aa_multi'] = [m[0] for m in matrices]
+            extra_data['2rdm_ab_multi'] = [m[1] for m in matrices]
+            extra_data['2rdm_bb_multi'] = [m[2] for m in matrices]
+
+            extra_data['2rdm'] = extra_data['2rdm_multi'][0]
+
+            extra_data['2rdm_aa'] = extra_data['2rdm_aa_multi'][0]
+            extra_data['2rdm_ab'] = extra_data['2rdm_ab_multi'][0]
+            extra_data['2rdm_bb'] = extra_data['2rdm_bb_multi'][0]
+
+        else:
+            pdm1 = np.load(str(data_path / 'nodex' / '1pdm.npy'))
+            extra_data['1rdm'] = pdm1[0] + pdm1[1]
+            extra_data['1rdm_a'] = pdm1[0]
+            extra_data['1rdm_b'] = pdm1[1]
+
+
+            pdm2 = np.load(str(data_path / 'nodex' / '2pdm.npy'))
+            extra_data['2rdm'] = pdm2[0] + pdm2[2] + pdm2[1] + pdm2[1].transpose(1, 0, 3, 2)
+            extra_data['2rdm_a'] = pdm2[0]
+            extra_data['2rdm_b'] = pdm2[1]
 
     if sample is not None:
 

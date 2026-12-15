@@ -529,7 +529,9 @@ def configuration_recovery_2rdm(samples,
                     if bistring[i] == '0':
                         continue
 
-                    prod *= rdm2[k, k, i, i]/(rdm1[i, i] * rdm1[k, k])
+                    denom = rdm1[i, i] * rdm1[k, k]
+                    if denom > 1e-8:  # skip empty orbitals (0/0)
+                        prod *= max(rdm2[k, i, i, k], 0.0) / denom
 
                 score = rdm1[k, k] * prod
                 prob_vec.append(score)

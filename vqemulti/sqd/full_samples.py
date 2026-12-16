@@ -1,250 +1,191 @@
-from collections.abc import MutableMapping
-
+from collections.abc import Mapping
 import numpy as np
 
 
-class FullSamples(MutableMapping):
+class FullSamples(Mapping):
     """All (alpha, beta) combinations, computed on demand instead of stored.
 
-    Behaves like the defaultdict(int) returned by the original
-    generate_full_samples. Writes are kept in a small dict (self.changes),
-    so memory grows only with the number of modified or added entries.
+    FullSamples(alpha, beta) behaves like the dict returned by the original
+    generate_full_samples: one entry per (alpha, beta) pair, with value
+    alpha[a] * beta[b] and key = beta and alpha interleaved.
+
+    Several of them can be added together with +. The result holds every key
+    of every block, and a key that appears in more than one block gets the sum
+    of its values, like adding them with += into a defaultdict(int).
+
+    Nothing of size len(alpha) x len(beta) is stored. Values must be positive.
     """
 
     def __init__(self, orbital_sample_alpha, orbital_sample_beta):
-        self.alpha = orbital_sample_alpha
-        self.beta = orbital_sample_beta
-        self.changes = {}     # new keys, and base keys with a changed value
-        self.deleted = set()  # base keys that were deleted
+        self.blocks = [(orbital_sample_alpha, orbital_sample_beta)]
 
-    # --- helpers ---
-    def _in_base(self, conf):
-        # conf interleaves beta (even positions) and alpha (odd positions)
-        return conf[1::2] in self.alpha and conf[0::2] in self.beta
+    # --- combining ---
+    def __add__(self, other):
+        new = FullSamples.__new__(FullSamples)
+        new.blocks = self.blocks + other.blocks
+        return new
 
-    def _base_value(self, conf):
-        return self.alpha[conf[1::2]] * self.beta[conf[0::2]]
-
-    def _lookup(self, conf):
-        # Plain lookup that never inserts
-        if conf in self.changes:
-            return self.changes[conf]
-        if conf not in self.deleted and self._in_base(conf):
-            return self._base_value(conf)
-        raise KeyError(conf)
+    def copy(self):
+        new = FullSamples.__new__(FullSamples)
+        new.blocks = [(alpha.copy(), beta.copy()) for alpha, beta in self.blocks]
+        return new
 
     # --- mapping protocol ---
     def __getitem__(self, conf):
-        try:
-            return self._lookup(conf)
-        except KeyError:
-            return self.__missing__(conf)
-
-    def __missing__(self, conf):
-        # defaultdict(int) behaviour
-        self[conf] = 0
-        return 0
-
-    def __setitem__(self, conf, value):
-        self.changes[conf] = value
-        self.deleted.discard(conf)
-
-    def __delitem__(self, conf):
+        # conf interleaves beta (even positions) and alpha (odd positions)
+        a, b = conf[1::2], conf[0::2]
+        value = 0.0
         found = False
-        if conf in self.changes:
-            del self.changes[conf]
-            found = True
-        if conf not in self.deleted and self._in_base(conf):
-            self.deleted.add(conf)
-            found = True
+        for alpha, beta in self.blocks:
+            if a in alpha and b in beta:
+                value += alpha[a] * beta[b]
+                found = True
         if not found:
             raise KeyError(conf)
+        return value
 
     def __contains__(self, conf):
-        return conf in self.changes or (
-            conf not in self.deleted and self._in_base(conf)
-        )
+        a, b = conf[1::2], conf[0::2]
+        return any(a in alpha and b in beta for alpha, beta in self.blocks)
 
     def __len__(self):
-        n_base = len(self.alpha) * len(self.beta) - len(self.deleted)
-        n_new = sum(1 for conf in self.changes if not self._in_base(conf))
-        return n_base + n_new
+        _, weights = self._raw_histogram()
+        return int(weights.sum())
 
     def __iter__(self):
         for conf, _ in self.items():
             yield conf
 
-    # --- methods that must NOT insert defaults (same as defaultdict) ---
-    def get(self, conf, default=None):
-        try:
-            return self._lookup(conf)
-        except KeyError:
-            return default
+    # --- internal: every alpha (beta) string with its value in each block ---
+    def _signatures(self, side):
+        # side 0 = alpha, 1 = beta. Returns the strings (in order of first
+        # appearance) and a matrix S with S[i, j] = value of string i in block j
+        keys = list(dict.fromkeys(key for block in self.blocks for key in block[side]))
+        index = {key: i for i, key in enumerate(keys)}
+        S = np.zeros((len(keys), len(self.blocks)))
+        for j, block in enumerate(self.blocks):
+            for key, value in block[side].items():
+                S[index[key], j] = value
+        return keys, S
 
-    def pop(self, conf, *default):
-        if conf in self:
-            value = self._lookup(conf)
-            del self[conf]
-            return value
-        if default:
-            return default[0]
-        raise KeyError(conf)
+    @staticmethod
+    def _grid(Sa, Sb):
+        # values[i, k] = sum over blocks j of Sa[i, j] * Sb[k, j]
+        values = np.zeros((len(Sa), len(Sb)))
+        for j in range(Sa.shape[1]):
+            values += np.multiply.outer(Sa[:, j], Sb[:, j])
+        return values
 
-    def setdefault(self, conf, default=None):
-        if conf not in self:
-            self[conf] = default
-        return self._lookup(conf)
+    def _raw_histogram(self):
+        # Distinct (unnormalised) values and how many entries have each
+        _, Sa = self._signatures(0)
+        _, Sb = self._signatures(1)
+        ua, na = np.unique(Sa, axis=0, return_counts=True)
+        ub, nb = np.unique(Sb, axis=0, return_counts=True)
 
-    def items(self):
-        # Base combinations, with changes applied
-        n = len(next(iter(self.alpha)))
-        buf = bytearray(2 * n)
-        betas = [(beta.encode(), cb) for beta, cb in self.beta.items()]
+        chunk = max(1, 5_000_000 // max(1, len(ub)))
+        all_values, all_weights = [], []
+        for start in range(0, len(ua), chunk):
+            values = self._grid(ua[start:start + chunk], ub)
+            weights = np.multiply.outer(na[start:start + chunk], nb).astype(float)
+            exists = values > 0
+            v, inverse = np.unique(values[exists], return_inverse=True)
+            all_values.append(v)
+            all_weights.append(np.bincount(inverse, weights=weights[exists]))
 
-        for alpha, ca in self.alpha.items():
-            buf[1::2] = alpha.encode()
-            for beta, cb in betas:
-                buf[0::2] = beta
-                conf = buf.decode()
-                if conf in self.changes:
-                    yield conf, self.changes[conf]
-                elif conf not in self.deleted:
-                    yield conf, ca * cb
+        values, inverse = np.unique(np.concatenate(all_values), return_inverse=True)
+        weights = np.bincount(inverse, weights=np.concatenate(all_weights))
+        return values, weights
 
-        # Keys that are not combinations of alpha and beta
-        for conf, value in self.changes.items():
-            if not self._in_base(conf):
-                yield conf, value
-
-    def values(self):
-        # All values as a NumPy array (same order as items())
-        ca = np.array(list(self.alpha.values()))
-        cb = np.array(list(self.beta.values()))
-        values = np.outer(ca, cb).ravel()
-
-        if not self.changes and not self.deleted:
-            return values
-
-        alpha_index = {alpha: i for i, alpha in enumerate(self.alpha)}
-        beta_index = {beta: j for j, beta in enumerate(self.beta)}
-        n_beta = len(self.beta)
-
-        def position(conf):
-            return alpha_index[conf[1::2]] * n_beta + beta_index[conf[0::2]]
-
-        values = values.astype(np.result_type(values, *self.changes.values()))
-        new_values = []
-        for conf, value in self.changes.items():
-            if self._in_base(conf):
-                values[position(conf)] = value
-            else:
-                new_values.append(value)
-
-        keep = np.ones(len(values), dtype=bool)
-        for conf in self.deleted:
-            keep[position(conf)] = False
-
-        return np.concatenate([values[keep], np.array(new_values, dtype=values.dtype)])
-
+    # --- compact distribution ---
     def probability_histogram(self):
-        """Distinct normalized probabilities and how many entries have each.
+        """Distinct normalised probabilities and how many entries have each.
 
         Equivalent to np.unique(values / values.sum(), return_counts=True),
-        without building the len(alpha) x len(beta) array of values.
+        without building the full array of values.
         """
-        ua, na = np.unique(np.array(list(self.alpha.values()), dtype=float), return_counts=True)
-        ub, nb = np.unique(np.array(list(self.beta.values()), dtype=float), return_counts=True)
-
-        # Every distinct (p_alpha, p_beta) product, with how often it occurs
-        values = [np.outer(ua, ub).ravel()]
-        weights = [np.outer(na, nb).ravel().astype(float)]
-
-        # Undo the base value of changed or deleted entries...
-        removed = [self._base_value(c) for c in self.changes if self._in_base(c)]
-        removed += [self._base_value(c) for c in self.deleted]
-        values.append(np.array(removed, dtype=float))
-        weights.append(-np.ones(len(removed)))
-
-        # ...and add the values they have now (plus new keys)
-        values.append(np.array(list(self.changes.values()), dtype=float))
-        weights.append(np.ones(len(self.changes)))
-
-        # Merge equal values
-        values, inverse = np.unique(np.concatenate(values), return_inverse=True)
-        weights = np.bincount(inverse, weights=np.concatenate(weights))
-
-        keep = weights > 0.5
-        values, weights = values[keep], np.rint(weights[keep])
-
+        values, weights = self._raw_histogram()
         return values / np.dot(values, weights), weights
 
+    # --- iteration ---
+    def items(self):
+        alpha_keys, Sa = self._signatures(0)
+        beta_keys, Sb = self._signatures(1)
+        n = len(alpha_keys[0])
+        buf = bytearray(2 * n)
+        betas = [beta.encode() for beta in beta_keys]
+
+        for i, alpha in enumerate(alpha_keys):
+            row = self._grid(Sa[i:i + 1], Sb)[0]
+            buf[1::2] = alpha.encode()
+            for k in np.flatnonzero(row > 0):
+                buf[0::2] = betas[k]
+                yield buf.decode(), row[k].item()
+
+    def values(self):
+        """All values as a NumPy array, in the same order as items().
+
+        Builds one float per entry: only use it when that fits in memory.
+        """
+        _, Sa = self._signatures(0)
+        _, Sb = self._signatures(1)
+        values = self._grid(Sa, Sb).ravel()
+        return values[values > 0]
+
+    # --- fast top-k ---
     def top(self, k):
         """The k largest (conf, value) pairs, largest first.
 
         Same result as heapq.nlargest(k, self.items(), key=lambda kv: kv[1]),
-        ties included, but only builds the bitstrings of the selected entries.
+        ties included, without building the full array of values.
         """
-        k = min(int(k), len(self))
+        values, weights = self._raw_histogram()
+        k = min(int(k), int(weights.sum()))
         if k <= 0:
             return []
 
-        alpha_keys = list(self.alpha)
-        beta_keys = list(self.beta)
+        # k-th largest value, and how many entries are strictly larger
+        order = np.argsort(values)[::-1]
+        cumulative = np.cumsum(weights[order])
+        kth = values[order][np.searchsorted(cumulative, k)]
+        n_equal_needed = k - int(weights[values > kth].sum())
+
+        alpha_keys, Sa = self._signatures(0)
+        beta_keys, Sb = self._signatures(1)
         n_beta = len(beta_keys)
 
-        # Values and positions of the base combinations that still exist
-        ca = np.array(list(self.alpha.values()))
-        cb = np.array(list(self.beta.values()))
-        values = np.outer(ca, cb).ravel()
+        # Upper bound of each alpha row, to skip rows that cannot reach kth
+        row_bound = Sa @ Sb.max(axis=0)
 
-        new_keys = []
-        new_values = []
-        if self.changes or self.deleted:
-            alpha_index = {alpha: i for i, alpha in enumerate(alpha_keys)}
-            beta_index = {beta: j for j, beta in enumerate(beta_keys)}
+        positions, selected_values = [], []
+        chunk = max(1, 5_000_000 // max(1, n_beta))
+        for start in range(0, len(alpha_keys), chunk):
+            rows = np.arange(start, min(start + chunk, len(alpha_keys)))
+            rows = rows[row_bound[rows] >= kth]
+            if len(rows) == 0:
+                continue
+            grid = self._grid(Sa[rows], Sb)
 
-            def position(conf):
-                return alpha_index[conf[1::2]] * n_beta + beta_index[conf[0::2]]
+            # Positions in items() order: alpha index * n_beta + beta index
+            r, c = np.nonzero(grid > kth)
+            positions.append(rows[r] * n_beta + c)
+            selected_values.append(grid[r, c])
 
-            values = values.astype(np.result_type(values, *self.changes.values()))
-            for conf, value in self.changes.items():
-                if self._in_base(conf):
-                    values[position(conf)] = value
-                else:
-                    new_keys.append(conf)
-                    new_values.append(value)
+            if n_equal_needed > 0:
+                r, c = np.nonzero(grid == kth)
+                r, c = r[:n_equal_needed], c[:n_equal_needed]
+                positions.append(rows[r] * n_beta + c)
+                selected_values.append(grid[r, c])
+                n_equal_needed -= len(r)
 
-            keep = np.ones(len(values), dtype=bool)
-            for conf in self.deleted:
-                keep[position(conf)] = False
-            base_positions = np.flatnonzero(keep)
-            values = values[keep]
-        else:
-            base_positions = None
+        positions = np.concatenate(positions)
+        selected_values = np.concatenate(selected_values)
+        order = np.lexsort((positions, -selected_values))
 
-        values = np.concatenate([values, np.array(new_values, dtype=values.dtype)])
-        n_base = len(values) - len(new_keys)
-
-        # Everything above the k-th largest value, plus the first entries equal
-        # to it (in iteration order), which is how nlargest breaks ties
-        kth = np.partition(values, len(values) - k)[len(values) - k]
-        above = np.flatnonzero(values > kth)
-        equal = np.flatnonzero(values == kth)[:k - len(above)]
-        selected = np.concatenate([above, equal])
-        selected = selected[np.lexsort((selected, -values[selected]))]
-
-        def key_at(i):
-            if i >= n_base:
-                return new_keys[i - n_base]
-            pos = i if base_positions is None else base_positions[i]
-            alpha = alpha_keys[pos // n_beta]
-            beta = beta_keys[pos % n_beta]
-            return ''.join(b + a for a, b in zip(alpha, beta))
-
-        return [(key_at(i), values[i].item()) for i in selected]
-
-    def copy(self):
-        new = FullSamples(self.alpha.copy(), self.beta.copy())
-        new.changes = self.changes.copy()
-        new.deleted = self.deleted.copy()
-        return new
+        result = []
+        for i in order:
+            alpha = alpha_keys[positions[i] // n_beta]
+            beta = beta_keys[positions[i] % n_beta]
+            conf = ''.join(b + a for a, b in zip(alpha, beta))
+            result.append((conf, selected_values[i].item()))
+        return result

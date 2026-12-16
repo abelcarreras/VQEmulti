@@ -311,9 +311,12 @@ def configuration_recovery(samples,
         log_message('# iter {} recovery conf: {}'.format(i_iter, len(recovered_full_samples)), log_level=1)
 
         # add recovered samples to full_samples
-        full_samples = full_samples_original.copy()
-        for key, value in recovered_full_samples.items():
-            full_samples[key] += value
+        full_samples = full_samples_original + recovered_full_samples
+
+        # add recovered samples to full_samples
+        #full_samples = full_samples_original.copy()
+        #for key, value in recovered_full_samples.items():
+        #    full_samples[key] += value
 
         log_message('# iter {} total unique conf: {}'.format(i_iter, len(full_samples)), log_level=1)
 
@@ -445,11 +448,15 @@ def configuration_recovery_all(samples,
 
         log_message('# iter {} recovery conf: {}'.format(i_iter, len(recovered_full_samples)), log_level=1)
 
+
+        # add recovered samples to full_samples
+        full_samples = full_samples_original + recovered_full_samples
+
         # add recovered samples to full_samples
         # full_samples = defaultdict(int)
-        full_samples = full_samples_original.copy()
-        for key, value in recovered_full_samples.items():
-            full_samples[key] += value
+        #full_samples = full_samples_original.copy()
+        #for key, value in recovered_full_samples.items():
+        #    full_samples[key] += value
 
         log_message('# iter {} total unique conf: {}'.format(i_iter, len(full_samples)), log_level=1)
 
@@ -598,9 +605,12 @@ def configuration_recovery_2rdm(samples,
         log_message('# iter {} recovery conf: {}'.format(i_iter, len(recovered_full_samples)), log_level=1)
 
         # add recovered samples to full_samples
-        full_samples = full_samples_original.copy()
-        for key, value in recovered_full_samples.items():
-            full_samples[key] += value
+        full_samples = full_samples_original + recovered_full_samples
+
+        # add recovered samples to full_samples
+        #full_samples = full_samples_original.copy()
+        #for key, value in recovered_full_samples.items():
+        #    full_samples[key] += value
 
         log_message('# iter {} total unique conf: {}'.format(i_iter, len(full_samples)), log_level=1)
 

@@ -171,11 +171,11 @@ def get_subspace_configurations(samples, max_configurations, add_hf_configuratio
 
     return configurations
 
-def generate_full_samples(orbital_sample_alpha, orbital_sample_beta):
+def generate_full_samples(orbital_sample_alpha, orbital_sample_beta, spin_complete=False):
 
     from vqemulti.sqd.full_samples import FullSamples
 
-    return FullSamples(orbital_sample_alpha, orbital_sample_beta)
+    return FullSamples(orbital_sample_alpha, orbital_sample_beta, spin_complete=spin_complete)
 
 
 def scale_probability(prob_vector, n_occupied, strength=1.0):

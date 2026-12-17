@@ -1,5 +1,7 @@
 from collections.abc import Mapping
+from itertools import combinations
 import numpy as np
+import heapq
 
 
 class FullSamples(Mapping):
@@ -14,20 +16,26 @@ class FullSamples(Mapping):
     of its values, like adding them with += into a defaultdict(int).
 
     Nothing of size len(alpha) x len(beta) is stored. Values must be positive.
+
+    With spin_complete=True, top(k) also returns the missing spin partners of
+    the selected configurations, so the returned set is closed under S^2.
     """
 
-    def __init__(self, orbital_sample_alpha, orbital_sample_beta):
+    def __init__(self, orbital_sample_alpha, orbital_sample_beta, spin_complete=False):
         self.blocks = [(orbital_sample_alpha, orbital_sample_beta)]
+        self.spin_complete = spin_complete
 
     # --- combining ---
     def __add__(self, other):
         new = FullSamples.__new__(FullSamples)
         new.blocks = self.blocks + other.blocks
+        new.spin_complete = self.spin_complete or other.spin_complete
         return new
 
     def copy(self):
         new = FullSamples.__new__(FullSamples)
         new.blocks = [(alpha.copy(), beta.copy()) for alpha, beta in self.blocks]
+        new.spin_complete = self.spin_complete
         return new
 
     # --- mapping protocol ---
@@ -138,6 +146,10 @@ class FullSamples(Mapping):
 
         Same result as heapq.nlargest(k, self.items(), key=lambda kv: kv[1]),
         ties included, without building the full array of values.
+
+        With spin_complete=True, the missing spin partners of each selected
+        configuration are inserted right after it (value from this mapping,
+        or 0.0 if it is not in it), so the result can be longer than k.
         """
         values, weights = self._raw_histogram()
         k = min(int(k), int(weights.sum()))
@@ -188,4 +200,36 @@ class FullSamples(Mapping):
             beta = beta_keys[positions[i] % n_beta]
             conf = ''.join(b + a for a, b in zip(alpha, beta))
             result.append((conf, selected_values[i].item()))
+
+        if self.spin_complete:
+            result = self._add_spin_partners(result)
         return result
+
+    # --- spin completion ---
+    @staticmethod
+    def _spin_partners(conf):
+        # All configurations with the same doubly occupied and singly occupied
+        # orbitals and the same number of alpha electrons (conf itself included)
+        alpha, beta = conf[1::2], conf[0::2]
+        open_shells = [i for i in range(len(alpha)) if alpha[i] != beta[i]]
+        n_open_alpha = sum(alpha[i] == '1' for i in open_shells)
+
+        partners = []
+        for alpha_open in combinations(open_shells, n_open_alpha):
+            new_alpha, new_beta = list(alpha), list(beta)
+            for i in open_shells:
+                new_alpha[i] = '1' if i in alpha_open else '0'
+                new_beta[i] = '0' if i in alpha_open else '1'
+            partners.append(''.join(b + a for a, b in zip(new_alpha, new_beta)))
+        return partners
+
+    def _add_spin_partners(self, selected):
+        seen = set()
+        completed = []
+        for conf, value in selected:
+            for new in [conf] + self._spin_partners(conf):
+                if new not in seen:
+                    seen.add(new)
+                    completed.append((new, value if new == conf else self.get(new, 0.0)))
+        return completed
+

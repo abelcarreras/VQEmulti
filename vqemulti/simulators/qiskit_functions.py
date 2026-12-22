@@ -44,6 +44,7 @@ class QCTRLSampler:
 
             qctrl_sampler_job = self._perf_mgmt.run(primitive="sampler",
                                                     pubs=sampler_pubs,
+                                                    bypass_usage_check=True,
                                                     options={"default_shots": shots},
                                                     backend_name=self._backend.name)
 

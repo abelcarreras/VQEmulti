@@ -134,7 +134,7 @@ def simple_filtering(samples, n_electrons, multiplicity=1):
 
     log_message('configurations: Good {:.2f}% Discarded {:.2f}%'.format(good_conf/total * 100, discarded_conf/total * 100), log_level=1)
 
-    return generate_full_samples(orbital_conf_good['alpha'], orbital_conf_good['beta'])
+    return generate_full_samples(orbital_conf_good['alpha'], orbital_conf_good['beta'], spin_complete=True)
 
 def get_subspace_configurations(samples, max_configurations, add_hf_configuration=False):
     import heapq

@@ -1466,6 +1466,8 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
 
     log_message('SCI variational energy: ', sci_energy, log_level=1)
 
+    extra_data = {}
+
     # PT
     enum = output.find('Stochastic calculation')
     if enum > 0:
@@ -1483,11 +1485,11 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
                 break
 
         log_message('PT energy: ', sci_energy - pt_energy, log_level=1)
+        extra_data['PT_energy'] = sci_energy - pt_energy
 
         if pt_energy < sci_energy:
             sci_energy = pt_energy
 
-    extra_data = {}
 
     # add energies
     if len(energies) > 1:
@@ -1524,7 +1526,6 @@ def get_selected_ci_energy_dice(configuration_list, hamiltonian,
             return tuple(vec)
 
         det_section = output[enum_ini:enum_end].split('\n')[3:-4]
-
 
         norm_ci = 0
         ci_state = FermionOperator()
